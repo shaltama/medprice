@@ -7,11 +7,13 @@ name: Windows 安装包
 #
 # 触发方式：
 #   1) 仓库页面 Actions -> Windows 安装包 -> Run workflow
-#   2) 推送 tag（如 v1.0.0）自动出包并附到 Release
+#   2) 推送 tag（如 v1.0.1）自动出包并附到 Release
 #
 # 产物（Actions 运行页底部 Artifacts）：
-#   medprice-windows-setup   -> 医械智研-1.0.0-windows-setup.exe（安装程序）
-#   medprice-windows-portable-> 解压即用的绿色版目录压缩包
+#   medprice-windows-setup   -> MedPrice-<pubspec 版本>-windows-setup.exe（安装程序）
+#   medprice-windows-portable -> MedPrice-<pubspec 版本>-windows-portable.zip（绿色版）
+#
+# 版本号唯一来源是 pubspec.yaml，由「读取版本号」步骤解析后经 /D 传给 Inno Setup。
 
 on:
   workflow_dispatch:
@@ -172,6 +174,19 @@ jobs:
           if (-not $iscc) { throw '未找到 ISCC.exe' }
           Write-Host "ISCC: $iscc"
 
+      - name: 读取版本号
+        shell: pwsh
+        run: |
+          # 版本唯一来源是 pubspec.yaml 的 `version: 1.0.1+2`，
+          # 避免 .iss 与 workflow 各写一份导致版本漂移。
+          $line = Select-String -Path 'pubspec.yaml' -Pattern '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)' |
+                  Select-Object -First 1
+          if (-not $line) { throw '未能从 pubspec.yaml 解析 version' }
+          $ver = $line.Matches[0].Groups[1].Value
+          Write-Host "APP_VERSION = $ver"
+          # 版本号为纯 ASCII，用 ascii 编码追加，避免 pwsh 5.1 写 BOM 污染变量名
+          Add-Content -Path $env:GITHUB_ENV -Value "APP_VERSION=$ver" -Encoding ascii
+
       - name: 编译安装程序
         shell: pwsh
         run: |
@@ -179,10 +194,12 @@ jobs:
             "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
             "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
           ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-          & $iscc 'installer\windows\medprice_setup.iss'
+          if (-not $iscc) { throw '未找到 ISCC.exe' }
+          # 用 /D 覆盖 .iss 里的默认版本，保证安装包版本与 pubspec 一致
+          & $iscc "/DMyAppVersion=$env:APP_VERSION" 'installer\windows\medprice_setup.iss'
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup 编译失败，退出码 $LASTEXITCODE" }
-          $setup = 'dist\MedPrice-1.0.0-windows-setup.exe'
-          if (-not (Test-Path $setup)) { throw '未生成安装包' }
+          $setup = "dist\MedPrice-$env:APP_VERSION-windows-setup.exe"
+          if (-not (Test-Path $setup)) { throw "未生成安装包：$setup" }
           Get-Item $setup | Select-Object FullName, Length | Format-List
 
       - name: 打包绿色版
@@ -190,10 +207,11 @@ jobs:
         run: |
           $out = 'build\windows\x64\runner\Release'
           # 产物名用 ASCII：action-gh-release 会剔除文件名里的非 ASCII 字符，
-          # 中文名会变成 '-1.0.0-windows-setup.exe' 这种残缺形式。
+          # 中文名会变成 '-<版本>-windows-setup.exe' 这种残缺形式。
           # 安装向导内部显示的应用名仍是「医械智研」，不受影响。
-          Compress-Archive -Path "$out\*" -DestinationPath 'dist\MedPrice-1.0.0-windows-portable.zip' -Force
-          Get-Item 'dist\MedPrice-1.0.0-windows-portable.zip' | Select-Object Length
+          $zip = "dist\MedPrice-$env:APP_VERSION-windows-portable.zip"
+          Compress-Archive -Path "$out\*" -DestinationPath $zip -Force
+          Get-Item $zip | Select-Object Name, Length
 
       - name: 上传安装程序
         uses: actions/upload-artifact@v4

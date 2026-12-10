@@ -2,11 +2,15 @@
 ; 用法：
 ;   1) 先执行 flutter build windows --release（或 tools\build_windows.ps1 -SkipInstaller）
 ;   2) ISCC.exe installer\windows\medprice_setup.iss
-; 产物：dist\医械智研-1.0.0-windows-setup.exe
+; 产物：dist\MedPrice-<版本>-windows-setup.exe
 
 #define MyAppName "医械智研"
 #define MyAppNameEn "MedPrice RAG"
-#define MyAppVersion "1.0.0"
+; 版本号由 CI 通过 /DMyAppVersion=1.0.1 传入（读自 pubspec.yaml），
+; 这里的默认值仅用于本地手动编译。
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.1"
+#endif
 #define MyAppPublisher "MedPrice"
 #define MyAppExeName "medprice_rag.exe"
 #define SourceDir "..\..\build\windows\x64\runner\Release"

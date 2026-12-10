@@ -351,11 +351,37 @@ CSV 表头不匹配。可用文本编辑器确认首行包含 `设备名称`（�
 
 ### 方式一：GitHub Actions（推荐，无需本机管理员权限）
 
-本机若无法安装上述组件，直接用流水线出包——`windows-latest` 镜像自带 VS 2022 C++ 工作负载与管理员权限：
+本机若无法安装上述组件，直接用流水线出包：
 
 ```text
 .github/workflows/windows.yml
 ```
+
+**为什么钉 `windows-2022` 而不用 `windows-latest`**
+
+2026 年 6 月 GitHub 把 `windows-latest` / `windows-2025` 从 Visual Studio 2022（VS 17）迁移到 Visual Studio 2026（VS 18）。而 Flutter 3.35.3 在 `packages/flutter_tools/lib/src/windows/visual_studio.dart:185` 里**硬编码**了生成器映射：
+
+```dart
+17 => 'Visual Studio 17 2022',
+_  => 'Visual Studio 16 2019',
+```
+
+镜像上没有 VS 17 之后，CMake 在 `project()` 处立即失败：
+
+```text
+CMake Error at CMakeLists.txt:3 (project):
+  Generator "Visual Studio 17 2022" could not find any instance of Visual Studio.
+```
+
+**表现为构建步骤 2~3 秒即退出**，极易被误判为编译错误。因此 `runs-on: windows-2022`。若要迁回 `windows-latest`，需先把 Flutter 升级到支持 VS 18 生成器的版本。
+
+**流水线的三处非默认设置**（都是踩过的坑）
+
+| 设置 | 原因 |
+|---|---|
+| `runs-on: windows-2022` | 见上，VS 2026 迁移导致生成器失配 |
+| 显式下载 Flutter，不用 `subosito/flutter-action` | 该 action 在 `windows-2022` 镜像上以退出码 127（命令未找到）失败 |
+| `permissions: contents: write` | 默认 `GITHUB_TOKEN` 只读，发布 Release 会报 `Resource not accessible by integration` |
 
 **第一步：推送工程**（仓库先在 GitHub 上建好，不要勾选初始化 README）
 

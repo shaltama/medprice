@@ -181,7 +181,7 @@ jobs:
           ) | Where-Object { Test-Path $_ } | Select-Object -First 1
           & $iscc 'installer\windows\medprice_setup.iss'
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup 编译失败，退出码 $LASTEXITCODE" }
-          $setup = 'dist\医械智研-1.0.0-windows-setup.exe'
+          $setup = 'dist\MedPrice-1.0.0-windows-setup.exe'
           if (-not (Test-Path $setup)) { throw '未生成安装包' }
           Get-Item $setup | Select-Object FullName, Length | Format-List
 
@@ -189,21 +189,24 @@ jobs:
         shell: pwsh
         run: |
           $out = 'build\windows\x64\runner\Release'
-          Compress-Archive -Path "$out\*" -DestinationPath 'dist\医械智研-1.0.0-windows-portable.zip' -Force
-          Get-Item 'dist\医械智研-1.0.0-windows-portable.zip' | Select-Object Length
+          # 产物名用 ASCII：action-gh-release 会剔除文件名里的非 ASCII 字符，
+          # 中文名会变成 '-1.0.0-windows-setup.exe' 这种残缺形式。
+          # 安装向导内部显示的应用名仍是「医械智研」，不受影响。
+          Compress-Archive -Path "$out\*" -DestinationPath 'dist\MedPrice-1.0.0-windows-portable.zip' -Force
+          Get-Item 'dist\MedPrice-1.0.0-windows-portable.zip' | Select-Object Length
 
       - name: 上传安装程序
         uses: actions/upload-artifact@v4
         with:
           name: medprice-windows-setup
-          path: dist/医械智研-*-windows-setup.exe
+          path: dist/MedPrice-*-windows-setup.exe
           if-no-files-found: error
 
       - name: 上传绿色版
         uses: actions/upload-artifact@v4
         with:
           name: medprice-windows-portable
-          path: dist/医械智研-*-windows-portable.zip
+          path: dist/MedPrice-*-windows-portable.zip
           if-no-files-found: error
 
       - name: 附加到 Release（仅 tag 触发）
@@ -211,7 +214,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/医械智研-*-windows-setup.exe
-            dist/医械智研-*-windows-portable.zip
+            dist/MedPrice-*-windows-setup.exe
+            dist/MedPrice-*-windows-portable.zip
           draft: false
           generate_release_notes: true

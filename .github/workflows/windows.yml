@@ -99,7 +99,18 @@ jobs:
           $code = $LASTEXITCODE
           if ($code -ne 0) {
             Write-Host '=== 构建失败，日志末尾 150 行 ==='
-            Get-Content build_windows.log -Tail 150
+            $all = Get-Content build_windows.log
+            $all | Select-Object -Last 150
+            # 把关键行以 ::error:: 输出。GitHub 会存为 check-run annotation，
+            # 而 annotations 接口支持匿名读取，便于无 token 定位失败原因。
+            $pick = $all | Where-Object {
+              $_ -match 'error|Error|ERROR|failed|Failed|not found|Unable|Exception|cannot|Cannot'
+            } | Select-Object -Last 8
+            if (-not $pick) { $pick = $all | Select-Object -Last 8 }
+            foreach ($l in $pick) {
+              $m = ($l -replace '%', '%25') -replace "`r", '' -replace "`n", '%0A'
+              if ($m.Trim()) { Write-Host "::error::$m" }
+            }
             throw "构建失败，退出码 $code"
           }
           $out = 'build\windows\x64\runner\Release'

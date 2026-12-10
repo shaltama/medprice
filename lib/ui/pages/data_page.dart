@@ -50,11 +50,18 @@ class _DataPageState extends State<DataPage> {
     setState(() => _loading = true);
     final s = await repo.stats();
     final r = await rag.stats();
+    // 恢复上次导入用的范围：导入完成时会写入 import_preset 元数据，
+    // 否则每次进页面都回落「快速体验」，与实际索引规模不符。
+    final savedPreset = await repo.getMeta('import_preset');
     if (!mounted) return;
     setState(() {
       _stats = s;
       _rag = r;
       _precomputed = rag.precomputedAvailable;
+      _preset = ImportPreset.values.firstWhere(
+        (e) => e.name == savedPreset,
+        orElse: () => ImportPreset.quick,
+      );
       _loading = false;
     });
   }
@@ -371,6 +378,13 @@ class _IndexCard extends StatelessWidget {
               const _Metric(label: '嵌入模型', value: 'BGE-zh'),
             ],
           ),
+          if (rag.chunks > 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              '明细批次 ${Fmt.int0(rag.recordChunks)} 片 · 设备画像 ${Fmt.int0(rag.profileChunks)} 片',
+              style: const TextStyle(fontSize: 11, color: Color(0xFF8B9AA2)),
+            ),
+          ],
           const SizedBox(height: 8),
           Row(
             children: [

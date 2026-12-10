@@ -65,12 +65,18 @@ class RagIndexService {
 
   Future<void> _ensureWarm() async {
     if (!_initialized) await initialize();
-    if (!MobileRag.instance.isIndexReady) {
-      try {
-        await MobileRag.instance.warmupFuture;
-      } catch (e) {
-        debugPrint('索引预热失败: $e');
-      }
+    // 必须按 collection 预热：全局 isIndexReady / warmupFuture 只作用于默认
+    // collection，而本应用的数据写在 price_records 与 device_profiles 两个集合里。
+    await _warmCollection(_records);
+    await _warmCollection(_profiles);
+  }
+
+  Future<void> _warmCollection(CollectionRag c) async {
+    if (c.isIndexReady) return;
+    try {
+      await c.warmupFuture;
+    } catch (e) {
+      debugPrint('索引预热失败（${c.collectionId}）: $e');
     }
   }
 
@@ -86,10 +92,14 @@ class RagIndexService {
 
   Future<void> flush() async {
     if (!_initialized) return;
-    try {
-      await MobileRag.instance.rebuildIndex();
-    } catch (e) {
-      debugPrint('rebuildIndex 失败: $e');
+    // 按 collection 重建：全局 rebuildIndex() 只作用于默认 collection，
+    // 用在这里等于什么都没做（HNSW 索引标记不会被写入）。
+    for (final c in [_records, _profiles]) {
+      try {
+        await c.rebuildIndex();
+      } catch (e) {
+        debugPrint('rebuildIndex 失败（${c.collectionId}）: $e');
+      }
     }
   }
 
@@ -147,13 +157,30 @@ class RagIndexService {
   bool get precomputedAvailable => PrecomputedEmbeddingCache.isReady;
   String? get precomputedError => PrecomputedEmbeddingCache.loadError;
 
+  /// 索引统计。
+  ///
+  /// 必须分别读取两个 collection 再求和：`MobileRag.instance.getStats()`
+  /// 的 collectionId 默认是 `defaultCollectionId`，而本应用从未向默认集合写入，
+  /// 直接调用会恒为 0（表现为「重启后仍显示未构建、片段 0、来源 0」）。
   Future<RagStats> stats() async {
-    if (!_initialized) return const RagStats(chunks: 0, sources: 0);
+    if (!_initialized) {
+      try {
+        await initialize();
+      } catch (e) {
+        debugPrint('统计前初始化失败: $e');
+        return const RagStats(chunks: 0, sources: 0);
+      }
+    }
     try {
-      final s = await MobileRag.instance.getStats();
+      final r = await _records.getStats();
+      final p = await _profiles.getStats();
+      final rc = r.chunkCount.toInt();
+      final pc = p.chunkCount.toInt();
       return RagStats(
-        chunks: s.chunkCount.toInt(),
-        sources: s.sourceCount.toInt(),
+        chunks: rc + pc,
+        sources: r.sourceCount.toInt() + p.sourceCount.toInt(),
+        recordChunks: rc,
+        profileChunks: pc,
       );
     } catch (e) {
       debugPrint('读取索引统计失败: $e');
@@ -176,5 +203,18 @@ class RagStats {
   final int chunks;
   final int sources;
 
-  const RagStats({required this.chunks, required this.sources});
+  /// 明细批次集合的片段数（诊断用）。
+  final int recordChunks;
+
+  /// 设备画像集合的片段数（诊断用）。
+  final int profileChunks;
+
+  const RagStats({
+    required this.chunks,
+    required this.sources,
+    this.recordChunks = 0,
+    this.profileChunks = 0,
+  });
+
+  bool get isEmpty => chunks == 0;
 }

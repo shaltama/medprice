@@ -1,7 +1,7 @@
 name: medprice_rag
 description: "医械智研 — 安卓本地 RAG 医疗设备中标价格问答（mobile_rag_engine + 硅基流动 DeepSeek）"
 publish_to: "none"
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ">=3.9.2 <4.0.0"

@@ -42,6 +42,8 @@ jobs:
         shell: pwsh
         run: |
           flutter --version
+          Write-Host '--- flutter doctor ---'
+          flutter doctor -v
           Write-Host '--- MSVC ---'
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           if (-not (Test-Path $vswhere)) { throw '缺少 vswhere.exe' }
@@ -53,6 +55,33 @@ jobs:
           Write-Host '--- Rust（cargokit 编译 rag_engine_flutter 用）---'
           rustup show
           cargo --version
+
+      # 托管 runner 默认未开启「开发人员模式」。Flutter 为 Windows 目标注入插件时
+      # 需要创建符号链接，缺失时直接 ToolExit：
+      #   Building with plugins requires symlink support.
+      # 该检查发生在构建最前端（实测 3 秒即失败），与编译错误无关。
+      - name: 启用开发者模式（符号链接支持）
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+          if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
+          New-ItemProperty -Path $key -Name AllowDevelopmentWithoutDevLicense `
+            -Value 1 -PropertyType DWord -Force | Out-Null
+          $v = (Get-ItemProperty -Path $key -Name AllowDevelopmentWithoutDevLicense).AllowDevelopmentWithoutDevLicense
+          Write-Host "AllowDevelopmentWithoutDevLicense = $v"
+
+          # 实测验证符号链接确实可用，避免设置成功但权限未生效
+          $t = Join-Path $env:RUNNER_TEMP 'sym_target'
+          $l = Join-Path $env:RUNNER_TEMP 'sym_link'
+          New-Item -ItemType Directory -Path $t -Force | Out-Null
+          if (Test-Path $l) { Remove-Item $l -Force }
+          try {
+            New-Item -ItemType SymbolicLink -Path $l -Target $t -ErrorAction Stop | Out-Null
+            Write-Host '符号链接测试：通过'
+            Remove-Item $l -Force
+          } catch {
+            throw "符号链接不可用：$($_.Exception.Message)"
+          }
 
       - name: 解析依赖
         run: flutter pub get
@@ -66,8 +95,13 @@ jobs:
       - name: 构建 Windows Release
         shell: pwsh
         run: |
-          flutter build windows --release
-          if ($LASTEXITCODE -ne 0) { throw "构建失败，退出码 $LASTEXITCODE" }
+          flutter build windows --release -v 2>&1 | Tee-Object -FilePath build_windows.log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Write-Host '=== 构建失败，日志末尾 150 行 ==='
+            Get-Content build_windows.log -Tail 150
+            throw "构建失败，退出码 $code"
+          }
           $out = 'build\windows\x64\runner\Release'
           if (-not (Test-Path $out)) { throw "未找到产物目录 $out" }
           Get-ChildItem $out | Select-Object Name, Length | Format-Table -AutoSize

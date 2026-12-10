@@ -10,6 +10,13 @@ set(BINARY_NAME "medprice_rag")
 # versions of CMake.
 cmake_policy(VERSION 3.14...3.25)
 
+# 源码含中文（如窗口标题 L"医械智研"）且保存为 UTF-8 无 BOM。
+# 若不指定 /utf-8，MSVC 会按系统代码页解析（英文 CI 机器为 1252），
+# 导致宽字符字面量变成乱码（C4819 警告 + 标题显示异常）。
+if(MSVC)
+  add_compile_options("/utf-8")
+endif()
+
 # Define build configuration option.
 get_property(IS_MULTICONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 if(IS_MULTICONFIG)

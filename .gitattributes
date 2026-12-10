@@ -1,0 +1,39 @@
+# 换行与二进制处理
+#
+# 本机 core.autocrlf=true，若不做显式声明，Git 会对「看起来像文本」的文件做换行转换。
+# 本项目含 vectors.bin / model.onnx 等二进制资产，一旦被转换会静默损坏：
+#   - vectors.bin 损坏 -> 预置向量查表全部未命中（不报错，只是退化为现场推理）
+#   - model.onnx 损坏  -> 手机端 ONNX 会话初始化失败
+# 因此二进制类型必须显式标记，不能依赖 Git 的自动探测。
+
+* text=auto eol=lf
+
+# ---- 二进制资产（禁止任何转换）----
+*.onnx   binary
+*.bin    binary
+*.gz     binary
+*.zip    binary
+*.jar    binary
+*.so     binary
+*.dll    binary
+*.dylib  binary
+*.exe    binary
+*.apk    binary
+*.aab    binary
+*.png    binary
+*.jpg    binary
+*.jpeg   binary
+*.webp   binary
+*.ico    binary
+*.ttf    binary
+*.otf    binary
+
+# ---- Windows 脚本保留 CRLF，避免部分环境下解析异常 ----
+*.bat    text eol=crlf
+*.cmd    text eol=crlf
+*.ps1    text eol=crlf
+*.rc     text eol=crlf
+*.iss    text eol=crlf
+
+# ---- 语言统计（GitHub 语言识别用）----
+*.dart   linguist-language=Dart

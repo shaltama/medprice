@@ -1,0 +1,41 @@
+name: medprice_rag
+description: "医械智研 — 安卓本地 RAG 医疗设备中标价格问答（mobile_rag_engine + 硅基流动 DeepSeek）"
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.9.2 <4.0.0"
+  flutter: ">=3.35.3"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  mobile_rag_engine: ^0.24.0
+  sqflite: ^2.4.1
+  sqflite_common_ffi: ^2.3.4  # Windows/Linux 桌面端 SQLite
+  path: ^1.9.0
+  path_provider: ^2.1.5
+  http: ^1.2.2
+  provider: ^6.1.2
+  shared_preferences: ^2.3.3
+  file_picker: ^8.1.6
+  flutter_markdown: ^0.7.7
+  url_launcher: ^6.3.1
+  fast_gbk: ^1.0.0
+
+# 本地补丁：mobile_rag_engine 增加「构建期预计算向量」缓存（见 packages/ 说明）
+dependency_overrides:
+  mobile_rag_engine:
+    path: packages/mobile_rag_engine
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/mobile_rag/
+    - assets/data/
+    - assets/precomputed/

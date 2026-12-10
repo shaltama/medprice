@@ -1,0 +1,133 @@
+name: Windows 安装包
+
+# 本机无法产出 Windows 安装包（缺 MSVC 与开发者模式，两者都需管理员提权），
+# 因此在 GitHub Actions 的 windows-latest 上构建：
+#   该镜像自带 VS 2022「使用 C++ 的桌面开发」与管理员权限，
+#   Flutter 构建含插件的 Windows 应用所需的符号链接能力也可用。
+#
+# 触发方式：
+#   1) 仓库页面 Actions -> Windows 安装包 -> Run workflow
+#   2) 推送 tag（如 v1.0.0）自动出包并附到 Release
+#
+# 产物（Actions 运行页底部 Artifacts）：
+#   medprice-windows-setup   -> 医械智研-1.0.0-windows-setup.exe（安装程序）
+#   medprice-windows-portable-> 解压即用的绿色版目录压缩包
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          # 仓库含 model.onnx / vectors.bin 等大文件，需完整历史与 LFS（若启用）
+          lfs: true
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.35.3
+          channel: stable
+          cache: true
+
+      - name: 环境自检
+        shell: pwsh
+        run: |
+          flutter --version
+          Write-Host '--- MSVC ---'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) { throw '缺少 vswhere.exe' }
+          $vs = & $vswhere -latest -products * `
+                  -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+                  -property installationPath
+          if (-not $vs) { throw '缺少 MSVC x64 工具集' }
+          Write-Host "MSVC: $vs"
+          Write-Host '--- Rust（cargokit 编译 rag_engine_flutter 用）---'
+          rustup show
+          cargo --version
+
+      - name: 解析依赖
+        run: flutter pub get
+
+      - name: 静态分析
+        run: flutter analyze
+
+      - name: 单元测试
+        run: flutter test
+
+      - name: 构建 Windows Release
+        shell: pwsh
+        run: |
+          flutter build windows --release
+          if ($LASTEXITCODE -ne 0) { throw "构建失败，退出码 $LASTEXITCODE" }
+          $out = 'build\windows\x64\runner\Release'
+          if (-not (Test-Path $out)) { throw "未找到产物目录 $out" }
+          Get-ChildItem $out | Select-Object Name, Length | Format-Table -AutoSize
+          # 关键原生库必须存在，否则运行即崩
+          foreach ($f in @('medprice_rag.exe', 'onnxruntime.dll', 'rag_engine_flutter.dll')) {
+            if (-not (Test-Path (Join-Path $out $f))) { throw "产物缺少 $f" }
+          }
+          Write-Host '原生库校验通过'
+
+      - name: 安装 Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $iscc = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw '未找到 ISCC.exe' }
+          Write-Host "ISCC: $iscc"
+
+      - name: 编译安装程序
+        shell: pwsh
+        run: |
+          $iscc = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          & $iscc 'installer\windows\medprice_setup.iss'
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup 编译失败，退出码 $LASTEXITCODE" }
+          $setup = 'dist\医械智研-1.0.0-windows-setup.exe'
+          if (-not (Test-Path $setup)) { throw '未生成安装包' }
+          Get-Item $setup | Select-Object FullName, Length | Format-List
+
+      - name: 打包绿色版
+        shell: pwsh
+        run: |
+          $out = 'build\windows\x64\runner\Release'
+          Compress-Archive -Path "$out\*" -DestinationPath 'dist\医械智研-1.0.0-windows-portable.zip' -Force
+          Get-Item 'dist\医械智研-1.0.0-windows-portable.zip' | Select-Object Length
+
+      - name: 上传安装程序
+        uses: actions/upload-artifact@v4
+        with:
+          name: medprice-windows-setup
+          path: dist/医械智研-*-windows-setup.exe
+          if-no-files-found: error
+
+      - name: 上传绿色版
+        uses: actions/upload-artifact@v4
+        with:
+          name: medprice-windows-portable
+          path: dist/医械智研-*-windows-portable.zip
+          if-no-files-found: error
+
+      - name: 附加到 Release（仅 tag 触发）
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/医械智研-*-windows-setup.exe
+            dist/医械智研-*-windows-portable.zip
+          draft: false
+          generate_release_notes: true

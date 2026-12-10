@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "preset": "bge-small-zh-v1.5-int8",
+  "modelId": "Xenova/bge-small-zh-v1.5",
+  "revision": "75c43b069aac4d136ba6bc1122f995fedcfd2781",
+  "modelAsset": "assets/mobile_rag/model.onnx",
+  "tokenizerAsset": "assets/mobile_rag/tokenizer.json",
+  "modelSha256": "15b717c382bcb518ba457b93ea6850ede7f4f1cd8937454aa06972366cd19bcc",
+  "tokenizerSha256": "48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26",
+  "modelBytes": 24010842,
+  "tokenizerBytes": 439125,
+  "architecture": "arm64",
+  "embeddingDimension": 512,
+  "license": "mit",
+  "language": "Chinese, English"
+}

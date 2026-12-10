@@ -21,7 +21,17 @@ on:
 
 jobs:
   build:
-    runs-on: windows-latest
+    # 必须钉 windows-2022，不能用 windows-latest。
+    #
+    # 2026 年 6 月 GitHub 把 windows-latest / windows-2025 从 Visual Studio 2022（VS 17）
+    # 迁移到 Visual Studio 2026（VS 18）。而 Flutter 3.35.3 在
+    # packages/flutter_tools/lib/src/windows/visual_studio.dart:185 里硬编码生成器映射：
+    #     17 => 'Visual Studio 17 2022',
+    #     _  => 'Visual Studio 16 2019',
+    # 镜像上没有 VS 17 后，CMake 在 project() 处立即报
+    #   Generator "Visual Studio 17 2022" could not find any instance of Visual Studio.
+    # 表现为「构建步骤 2~3 秒即失败」，与编译错误无关。
+    runs-on: windows-2022
     timeout-minutes: 60
 
     steps:
@@ -101,15 +111,20 @@ jobs:
             Write-Host '=== 构建失败，日志末尾 150 行 ==='
             $all = Get-Content build_windows.log
             $all | Select-Object -Last 150
-            # 把关键行以 ::error:: 输出。GitHub 会存为 check-run annotation，
+            # 把报错上下文以 ::error:: 输出。GitHub 会存为 check-run annotation，
             # 而 annotations 接口支持匿名读取，便于无 token 定位失败原因。
-            $pick = $all | Where-Object {
-              $_ -match 'error|Error|ERROR|failed|Failed|not found|Unable|Exception|cannot|Cannot'
-            } | Select-Object -Last 8
-            if (-not $pick) { $pick = $all | Select-Object -Last 8 }
-            foreach ($l in $pick) {
-              $m = ($l -replace '%', '%25') -replace "`r", '' -replace "`n", '%0A'
-              if ($m.Trim()) { Write-Host "::error::$m" }
+            # 注意要连带输出后续细节行（CMake 的根因往往在下一行），不能只挑关键字行。
+            $idx = -1
+            for ($i = 0; $i -lt $all.Count; $i++) {
+              if ($all[$i] -match 'CMake Error|Unable to generate build files|error:|Error:') { $idx = $i }
+            }
+            if ($idx -ge 0) {
+              $from = [Math]::Max(0, $idx - 1)
+              $to = [Math]::Min($all.Count - 1, $idx + 7)
+              for ($i = $from; $i -le $to; $i++) {
+                $m = ($all[$i] -replace '%', '%25') -replace "`r", ''
+                if ($m.Trim()) { Write-Host "::error::$m" }
+              }
             }
             throw "构建失败，退出码 $code"
           }
